@@ -11,22 +11,27 @@ go install ./cmd/aoc        # puts `aoc` on your PATH (via $GOBIN / ~/go/bin)
 ### Session cookie
 
 Fetching inputs and submitting answers need your adventofcode.com `session`
-cookie. In a Chromium-based browser (Chrome, Chromium, Brave, Edge, Vivaldi):
+cookie. `aoc login` checks it with adventofcode.com and saves it to
+`$XDG_STATE_HOME/aoc/session` (default `~/.local/state/aoc/session`, mode 600).
 
-1. Log in at <https://adventofcode.com>.
-2. Open DevTools (`F12` or `Ctrl+Shift+I`) and go to the **Application** tab.
-3. In the sidebar, expand **Storage → Cookies** and select `https://adventofcode.com`.
-4. Click the `session` row and copy its **Cookie Value** from the pane below.
+**On a desktop** with Brave, Chrome or Chromium, just run `aoc login`. It reads
+the cookie straight from the browser's cookie store (decrypting it with the
+"Safe Storage" key from your keyring via `secret-tool`; needs `sqlite3` too). If
+you aren't logged in, it opens the login page and waits until you are.
 
-Save it to `.session` at the repo root (gitignored) without it landing in your
-shell history:
+**On a phone** (or anywhere without that browser), there's no way for a CLI to
+finish AoC's login itself: GitHub/Google hand the login back to
+adventofcode.com in whichever browser did it, and the cookie stays there. The
+cookie lasts about a year, though, so log in once on a desktop and copy it over:
 
 ```sh
-read -s 'token?Session cookie: ' && print -r -- "$token" > .session && chmod 600 .session && unset token
+cat ~/.local/state/aoc/session   # on the desktop
+aoc login --paste                # on the phone; paste at the hidden prompt
 ```
 
-Or export it as `AOC_SESSION` instead, which takes priority over `.session`.
-The cookie lasts a long time, but if `aoc fetch` starts failing, grab a fresh one.
+Or set `AOC_SESSION`, which takes priority over the saved file (handy for cloud
+dev environments where your home directory doesn't persist). If `aoc fetch`
+starts failing, the cookie has expired; run `aoc login` again.
 
 AoC asks automated tools to identify themselves, so set `AOC_USER_AGENT` to
 something with your contact info, e.g. a repo URL.
@@ -51,6 +56,7 @@ go test ./day03
 
 | Command | What it does |
 | --- | --- |
+| `aoc login [--paste]` | Get your session cookie from the browser (or a paste) and save it |
 | `aoc new [day]` | Create `dayNN/` from the template and fetch the input |
 | `aoc fetch [day]` | Download `dayNN/input.txt` if it's missing |
 | `aoc run [day] [-p N] [-i file] [-q]` | Run a day |

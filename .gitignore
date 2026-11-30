@@ -2,7 +2,5 @@
 input.txt
 *.input.txt
 
-# Session cookie
-.session
 
 /aoc

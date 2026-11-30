@@ -10,10 +10,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"text/template"
 	"time"
 )
@@ -26,6 +28,8 @@ var templates embed.FS
 const usage = `usage: aoc <command> [day] [args]
 
 Commands:
+  login  [--paste]        save your adventofcode.com session cookie, read from
+                          Brave/Chrome/Chromium (or pasted with --paste)
   new    [day]            create dayNN/ from the template and fetch its input
   fetch  [day]            download dayNN/input.txt (skipped if it already exists)
   run    [day] [flags]    run a day; flags are passed to the solution:
@@ -39,7 +43,7 @@ Commands:
 [day] defaults to today's puzzle during December (puzzles unlock at midnight EST).
 
 Environment:
-  AOC_SESSION     session cookie (otherwise read from .session in the repo root)
+  AOC_SESSION     session cookie (otherwise read from $XDG_STATE_HOME/aoc/session)
   AOC_YEAR        puzzle year (default 2026)
   AOC_USER_AGENT  User-Agent for requests; AoC asks automated tools to include contact info
 `
@@ -53,6 +57,8 @@ func main() {
 
 	var err error
 	switch cmd {
+	case "login":
+		err = cmdLogin(args)
 	case "new":
 		err = cmdNew(args)
 	case "fetch":
@@ -102,11 +108,8 @@ func setup(args []string) (env, []string, error) {
 		return e, nil, err
 	}
 
-	e.year = defaultYear
-	if y := os.Getenv("AOC_YEAR"); y != "" {
-		if e.year, err = strconv.Atoi(y); err != nil {
-			return e, nil, fmt.Errorf("bad AOC_YEAR %q", y)
-		}
+	if e.year, err = puzzleYear(); err != nil {
+		return e, nil, err
 	}
 
 	if len(args) > 0 {
@@ -127,6 +130,18 @@ func setup(args []string) (env, []string, error) {
 	return e, args, nil
 }
 
+func puzzleYear() (int, error) {
+	y := os.Getenv("AOC_YEAR")
+	if y == "" {
+		return defaultYear, nil
+	}
+	year, err := strconv.Atoi(y)
+	if err != nil {
+		return 0, fmt.Errorf("bad AOC_YEAR %q", y)
+	}
+	return year, nil
+}
+
 // findRoot walks up from the working directory to the repository root.
 func findRoot() (string, error) {
 	dir, err := os.Getwd()
@@ -145,6 +160,102 @@ func findRoot() (string, error) {
 		}
 		dir = parent
 	}
+}
+
+func cmdLogin(args []string) error {
+	paste := false
+	for _, a := range args {
+		switch a {
+		case "--paste", "-paste":
+			paste = true
+		default:
+			return fmt.Errorf("unexpected argument %q", a)
+		}
+	}
+	year, err := puzzleYear()
+	if err != nil {
+		return err
+	}
+
+	var session, user string
+	if paste || !isTerminal(os.Stdin) {
+		session, user, err = pastedSession(year)
+	} else {
+		session, user, err = browserLogin(year)
+	}
+	if err != nil {
+		return err
+	}
+
+	path, err := saveSession(session)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("logged in as %s; saved %s\n", user, path)
+	if os.Getenv("AOC_SESSION") != "" {
+		fmt.Fprintln(os.Stderr, "aoc: note: AOC_SESSION is set and takes priority over the saved session")
+	}
+	return nil
+}
+
+// pastedSession reads a session cookie from the terminal (hidden) or stdin.
+func pastedSession(year int) (string, string, error) {
+	var session string
+	var err error
+	if isTerminal(os.Stdin) {
+		fmt.Println("Paste the `session` cookie for adventofcode.com (e.g. from ~/.local/state/aoc/session on a logged-in machine).")
+		session, err = readSecret("Session cookie: ")
+	} else {
+		session, err = bufio.NewReader(os.Stdin).ReadString('\n')
+		if err == io.EOF {
+			err = nil
+		}
+	}
+	if err != nil {
+		return "", "", err
+	}
+	session = strings.TrimPrefix(strings.TrimSpace(session), "session=")
+	if session == "" {
+		return "", "", errors.New("no session cookie given")
+	}
+	user, err := sessionUser(session, year)
+	return session, user, err
+}
+
+func isTerminal(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+// readSecret prompts on the terminal and reads a line with echo disabled.
+func readSecret(prompt string) (string, error) {
+	fmt.Print(prompt)
+	stty := func(arg string) error {
+		cmd := exec.Command("stty", arg)
+		cmd.Stdin = os.Stdin
+		return cmd.Run()
+	}
+	if err := stty("-echo"); err == nil {
+		// Restore echo even if the user hits Ctrl+C at the prompt.
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+		go func() {
+			<-sig
+			stty("echo")
+			fmt.Println()
+			os.Exit(130)
+		}()
+		defer func() {
+			signal.Stop(sig)
+			stty("echo")
+			fmt.Println()
+		}()
+	}
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err == io.EOF && line != "" {
+		err = nil
+	}
+	return line, err
 }
 
 func cmdNew(args []string) error {
@@ -226,7 +337,7 @@ func fetchInput(e env) error {
 		fmt.Printf("%s/input.txt already exists\n", e.dirName())
 		return nil
 	}
-	body, err := request(e.root, "GET", e.url()+"/input", nil)
+	body, err := request("GET", e.url()+"/input", nil)
 	if err != nil {
 		return err
 	}
@@ -299,7 +410,7 @@ func cmdSubmit(args []string) error {
 	}
 
 	form := fmt.Sprintf("level=%d&answer=%s", part, urlEncode(answer))
-	body, err := request(e.root, "POST", e.url()+"/answer", strings.NewReader(form))
+	body, err := request("POST", e.url()+"/answer", strings.NewReader(form))
 	if err != nil {
 		return err
 	}
@@ -316,11 +427,15 @@ func cmdOpen(args []string) error {
 	if err != nil {
 		return err
 	}
+	return openURL(e.url())
+}
+
+func openURL(u string) error {
 	opener := "xdg-open"
 	if _, err := exec.LookPath(opener); err != nil {
 		opener = "open"
 	}
-	return exec.Command(opener, e.url()).Start()
+	return exec.Command(opener, u).Start()
 }
 
 // goCmd runs the go tool with stdout sent to out and stderr/stdin passed through.
