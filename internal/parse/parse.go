@@ -35,6 +35,15 @@ func Ints(s string) []int {
 	return out
 }
 
+func IntList(s string) []int {
+	out := make([]int, 0)
+	for line := range strings.Lines(s) {
+		out = append(out, Atoi(line))
+	}
+
+	return out
+}
+
 // IntLines returns Ints for each line of s.
 func IntLines(s string) [][]int {
 	lines := Lines(s)
