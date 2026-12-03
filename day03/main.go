@@ -2,8 +2,7 @@
 package main
 
 import (
-	"strings"
-
+	"github.com/dfryer1193/AoC-2026/internal/parse"
 	"github.com/dfryer1193/AoC-2026/internal/runner"
 )
 
@@ -17,34 +16,53 @@ func main() {
 }
 
 func part1(input string) any {
+	lines := parse.Lines(input)
 	squares := 0
-	y := 0
-	for line := range strings.Lines(input) {
+	for y := 0; y < len(lines)-1; y++ {
+		line := lines[y]
 		for x, c := range line {
-			if c == '#' {
-				tl := point{
-					x: x,
-					y: y,
+			if c != '#' {
+				continue
+			}
+
+			tl := point{
+				x: x,
+				y: y,
+			}
+
+			for i := x + 1; i < len(line); i++ {
+				if line[i] != '#' {
+					continue
 				}
 
-				for (i := x+1; i < len(line); i++) {
-					if line[i] != '#' {
-						continue
-					}
-
-					if isSquare(tl, i-x) {
-						squares++
-					}
+				if isSquare(lines, tl, i-x) {
+					squares++
 				}
-				// search the line for additonal #
-				// for each additional #, search down l rows for # at tl, tr
 			}
 		}
-		y++
 	}
-	return nil
+
+	return squares
 }
 
 func part2(input string) any {
 	return nil
+}
+
+func isSquare(lines []string, topLeft point, sideLen int) bool {
+	if topLeft.y+sideLen >= len(lines) {
+		return false
+	}
+
+	line := lines[topLeft.y+sideLen]
+
+	if topLeft.x+sideLen >= len(line) {
+		return false
+	}
+
+	if line[topLeft.x] != '#' || line[topLeft.x+sideLen] != '#' {
+		return false
+	}
+
+	return true
 }
