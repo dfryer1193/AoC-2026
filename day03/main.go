@@ -2,8 +2,6 @@
 package main
 
 import (
-	"fmt"
-
 	"github.com/dfryer1193/AoC-2026/internal/parse"
 	"github.com/dfryer1193/AoC-2026/internal/runner"
 )
@@ -61,14 +59,7 @@ func part2(input string) any {
 				x: x,
 				y: y,
 			}
-
-			for i := x + 1; i < len(line); i++ {
-				if line[i] != '#' {
-					continue
-				}
-
-				squares += countRotatedSquares(lines, tl)
-			}
+			squares += countRotatedSquares(lines, tl)
 		}
 	}
 
@@ -97,14 +88,16 @@ func countRotatedSquares(lines []string, topLeft point) int {
 	squares := 0
 
 	for dy := 0; dy < len(lines)-topLeft.y; dy++ {
-		for dx := 1; dx < len(lines)-topLeft.x && dy <= dx && dx+dy < len(lines[dy]); dx++ {
-			fmt.Println(lines[topLeft.y+dy][topLeft.x+dx-dy])    // Top right
-			fmt.Println(lines[topLeft.y+dx-dy][topLeft.x-dy])    // Bottom left
-			fmt.Println(lines[topLeft.y+dx+dy][topLeft.x+dx-dy]) // Bottom right
+		for dx := 1; dx < len(lines[topLeft.y+dy])-topLeft.x; dx++ {
+			if topLeft.y+dx+dy >= len(lines) ||
+				topLeft.x-dy < 0 ||
+				topLeft.x+dx-dy >= len(lines[topLeft.y+dx+dy]) {
+				continue
+			}
 
-			if lines[topLeft.y+dy][topLeft.x+dx-dy] == '#' &&
-				lines[topLeft.y+dx-dy][topLeft.x-dy] == '#' &&
-				lines[topLeft.y+dx+dy][topLeft.x+dx-dy] == '#' {
+			if lines[topLeft.y+dy][topLeft.x+dx] == '#' && // Top right
+				lines[topLeft.y+dx][topLeft.x-dy] == '#' && // Bottom left
+				lines[topLeft.y+dx+dy][topLeft.x+dx-dy] == '#' { // Bottom right
 				squares++
 			}
 
