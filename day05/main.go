@@ -151,7 +151,29 @@ func part1(input string) any {
 }
 
 func part2(input string) any {
-	return nil
+	buttonTxt := strings.Split(input, " ")
+	buttons := parseButtons(buttonTxt)
+	counted := set.New[int]()
+	return recurse(buttons, *valInt(0), counted)
+}
+
+func recurse(buttons []button, baseVal val, visited set.Set[int]) int {
+	sum := 0
+	for _, b := range buttons {
+		newVal := valInt(baseVal.num)
+		newVal = eval(newVal, b)
+		if len(newVal.str) > 4 {
+			continue
+		}
+		if visited.Contains(newVal.num) {
+			continue
+		}
+		visited.Add(newVal.num)
+		sum += newVal.num
+		sum += recurse(buttons, *newVal, visited)
+	}
+
+	return sum
 }
 
 func parseButtons(buttonsTxt []string) []button {
