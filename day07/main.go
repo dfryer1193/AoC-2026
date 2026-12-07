@@ -14,6 +14,7 @@ const (
 	none operation = iota
 	relative
 	between
+	end
 )
 
 type depNode struct {
@@ -48,14 +49,14 @@ func part2(input string) any {
 }
 
 func parseInstructions(input string) (map[string]*depNode, map[string]*location) {
-	depNodes := make(map[string]*depNode)
+	depNodes := make(map[string][]*depNode)
 	locations := make(map[string]*location)
 	for line := range strings.Lines(input) {
 		line = strings.TrimSpace(line)
 		parts := strings.SplitN(line, " ", 2)
 		id := parts[0]
 		instructions := parts[1]
-		depNodes[id] = &depNode{id: id}
+		dn := &depNode{id: id}
 
 		if strings.HasPrefix(instructions, "is at") { // Direct location
 			x, y := parseFixedLocationInstruction(instructions)
@@ -63,14 +64,20 @@ func parseInstructions(input string) (map[string]*depNode, map[string]*location)
 				x: x,
 				y: y,
 			}
+			depNodes[id] = append(depNodes[id], dn)
 			continue
 		}
 
 		if strings.HasPrefix(instructions, "is between") { // between
 			op := between
 			deps := parseBetweenDependencies(instructions)
-			depNodes[id].op = op
-			depNodes[id].deps = deps
+			dn.op = op
+			dn.deps = deps
+			depNodes[deps[0]] = &depNode{
+				id:   deps[0],
+				op:   end,
+				deps: []string{id, deps[1]},
+			}
 			continue
 		}
 
