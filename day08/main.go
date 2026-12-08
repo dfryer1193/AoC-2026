@@ -2,6 +2,7 @@
 package main
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -38,14 +39,37 @@ func part2(input string) any {
 	length, _ := strconv.ParseUint(strings.Split(strings.TrimSpace(lines[2]), ": ")[1], 10, 64)
 	start += 100000000000000
 
-	for i := uint64(0); len(seed) < start+length; i++ {
-		sub := seed[i : i+i+1]
-
-		for j := len(sub) - 1; j > -1; j-- {
-			seed += string(sub[j])
-		}
+	var pwBuilder strings.Builder
+	pwBuilder.Grow(int(length))
+	for i := start; i < start+length; i++ {
+		pwBuilder.WriteByte(letterAt(seed, i))
 	}
 
-	pw := seed[start-1 : start+length-1]
-	return pw
+	return pwBuilder.String()
+}
+
+func letterAt(seed string, pos uint64) byte {
+	seedLen := uint64(len(seed))
+	for pos > seedLen {
+		n := findStep(pos, seedLen)
+		k := pos - (seedLen + (n-1)*n/2)
+		pos = 2*n - k
+	}
+
+	return seed[pos-1]
+}
+
+func findStep(pos uint64, seedLen uint64) uint64 {
+	stepCount := uint64(math.Sqrt(float64(2 * (pos - seedLen))))
+	stepCount = max(stepCount, 1)
+
+	// find the smallest n where the (computed) length of the string is >= p
+	for seedLen+stepCount*(stepCount+1)/2 < pos {
+		stepCount++
+	}
+	for stepCount > 1 && seedLen+(stepCount-1)*stepCount/2 >= pos {
+		stepCount--
+	}
+
+	return stepCount
 }
