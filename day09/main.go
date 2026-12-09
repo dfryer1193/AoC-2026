@@ -7,7 +7,11 @@ import (
 	"github.com/dfryer1193/mjolnir/utils/set"
 )
 
-var candidates set.Set[rune] = set.New('|', '-', 'F')
+var candidates set.Set[rune] = set.New('|', '-', 'F', '7', 'J', 'L')
+var upCandidates set.Set[rune] = set.New('|', 'J', 'L')
+var downCandidates set.Set[rune] = set.New('|', 'F', '7')
+var leftCandidates set.Set[rune] = set.New('-', 'J', '7')
+var rightCandidates set.Set[rune] = set.New('-', 'F', 'L')
 
 type coord struct {
 	x int
@@ -48,80 +52,38 @@ func (s *solver) solve() {
 }
 
 func (s *solver) solveNode(x int, y int) {
-	if x == 0 && y == 0 {
-		if s.grid[y][x] == '#' {
-			s.solveQ.add(
-				newCoord(x+1, y),
-				newCoord(x, y+1),
-			)
-			return
-		}
-
-		s.grid[y][x] = 'F'
-		s.time += 5
-		s.solveQ.add(
-			newCoord(x+1, y),
-			newCoord(x, y+1),
-		)
-		return
+	if s.grid[y][x] != '.' {
+		// queue unsolved neighbors
+	}
+	toQueue := make([]*coord, 0, 4)
+	cSet := candidates.Union(set.New[rune]())
+	if x == 0 || (!leftCandidates.Contains(s.grid[y][x-1])) {
+		cSet = cSet.Difference(leftCandidates)
+	}
+	if x == s.w || !rightCandidates.Contains(s.grid[y][x+1]) {
+		cSet = cSet.Difference(rightCandidates)
+	}
+	if y == 0 || !upCandidates.Contains(s.grid[y-1][x]) {
+		cSet = cSet.Difference(upCandidates)
+	}
+	if y == s.h || !downCandidates.Contains(s.grid[y+1][x]) {
+		cSet = cSet.Difference(downCandidates)
 	}
 
-	if x == 0 && y == s.h {
-		if s.grid[y][x] == '#' {
-			s.solveQ.add(
-				newCoord(x+1, y),
-				newCoord(x, y-1),
-			)
-			return
-		}
-
-		s.grid[y][x] = 'L'
-		s.time += 11
-		s.solveQ.add(
-			newCoord(x+1, y),
-			newCoord(x, y-1),
-		)
-		return
+	options := cSet.Items()
+	if len(options) > 1 {
+		// not enough info
+		s.solveQ.add(newCoord(x, y))
 	}
 
-	if x == s.w && y == 0 {
-		if s.grid[y][x] == '#' {
-			s.solveQ.add(
-				newCoord(x-1, y),
-				newCoord(x, y+1),
-			)
-			return
-		}
-
-		s.grid[y][x] = 'F'
-		s.time += 5
-		s.solveQ.add(
-			newCoord(x-1, y),
-			newCoord(x, y+1),
-		)
-		return
+	if len(options) < 1 {
+		// all neighbors solved, none connect
+		s.grid[y][x] = '#'
 	}
 
-	if x == s.w && y == s.h {
-		if s.grid[y][x] == '#' {
-			s.solveQ.add(
-				newCoord(x-1, y),
-				newCoord(x, y-1),
-			)
-			return
-		}
-
-		s.grid[y][x] = 'F'
-		s.time += 5
-		s.solveQ.add(
-			newCoord(x-1, y),
-			newCoord(x, y-1),
-		)
-		return
-	}
-
-	if x == 0 && x < s.w {
-
+	s.grid[y][x] = options[0]
+	switch options[0] {
+		case '|'
 	}
 }
 
