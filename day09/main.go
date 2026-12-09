@@ -57,6 +57,7 @@ type solver struct {
 	solveQ *queue
 	w      int
 	h      int
+	pound  int
 	grid   [][]rune
 }
 
@@ -209,111 +210,102 @@ func (s *solver) queueUnsolvedNeighbors(x int, y int) {
 	}
 }
 
-func (s *solver) fill() {
-	visited := set.New[coord]()
+func (s *solver) fill() (int, bool) {
 	n := newCoord(0, 0)
 
-	for !visited.Contains(*n) {
-		visited.Add(*n)
-		if rightCandidates.Contains(s.grid[n.y][n.x]) {
-			n = s.fillRight(visited, n)
-			continue
-		}
-
-		if downCandidates.Contains(s.grid[n.y][n.x]) {
-			n = s.fillDown(visited, n)
-			continue
-		}
-
-		if leftCandidates.Contains(s.grid[n.y][n.x]) {
-			n = s.fillLeft(visited, n)
-			continue
-		}
-
-		if upCandidates.Contains(s.grid[n.y][n.x]) {
-			n = s.fillUp(visited, n)
-			continue
-		}
-	}
+	time, solved := branchFill(
+		s.grid,
+		(s.h*s.w)-s.pound,
+		n,
+		s.grid[n.y][n.x],
+		make(map[coord]rune),
+		s.time(),
+	)
+	return time, solved
 }
 
-func (s *solver) fillRight(visited set.Set[coord], start *coord) *coord {
-	for x := start.x + 1; x < len(s.grid[start.y]); x++ {
-		c := s.grid[start.y][x]
-		if c == '-' {
-			continue
-		}
+func branchFill(
+	grid [][]rune,
+	nodeCount int,
+	start *coord,
+	self rune,
+	coordVals map[coord]rune,
+	time int,
+) (int, bool) {
+	if len(coordVals) == nodeCount {
+		return time, true
+	}
 
-		if c == '.' {
-			piece := '-'
-			if start.y-1 >= 0 && downCandidates.Contains(s.grid[start.y-1][x]) {
-				piece = 'J'
+	if _, ok := coordVals[*start]; ok {
+		return time, false
+	}
+
+	emptyNeighbors, mustConnect := findConnectableNeighbors(grid, start, self)
+}
+
+func findConnectableNeighbors(grid [][]rune, n *coord, self rune) ([]*coord, []*coord) {
+	empty := []*coord{}
+	must := []*coord{}
+	checkX := []int{0}
+	checkY := []int{0}
+
+	if (n.x > 0 && self == '.') || leftCandidates.Contains(self) {
+		checkX = append(checkX, -1)
+	}
+
+	if (n.x < len(grid[n.y])-1 && self == '.') || rightCandidates.Contains(self) {
+		checkX = append(checkX, 1)
+	}
+
+	if (n.y > 0 && self == '.') || upCandidates.Contains(self) {
+		checkY = append(checkY, -1)
+	}
+
+	if (n.y < len(grid)-1 && self == '.') || downCandidates.Contains(self) {
+		checkY = append(checkY, -1)
+	}
+
+	for _, modx := range checkX {
+		for _, mody := range checkY {
+			if modx == mody || -1*modx == mody {
+				continue
 			}
-			if start.y+1 < len(s.grid) && upCandidates.Contains(s.grid[start.y+1][x]) {
-				piece = '7'
+			c := grid[n.y+mody][n.x+modx]
+
+			if c == '.' {
+				empty = append(empty, newCoord(n.x+modx, n.y+mody))
+				continue
 			}
-			s.grid[start.y][x] = piece
+
+			if (modx < 0 && rightCandidates.Contains(c)) ||
+				(modx > 0 && leftCandidates.Contains(c)) ||
+				(mody < 0 && downCandidates) {
+				must = append(must, newCoord(n.x+modx, n.y+mody))
+			}
 		}
-
-		return newCoord(x, start.y)
 	}
-
-	// Something may have gone terribly wrong
-	return start
 }
 
-func (s *solver) fillLeft(visited set.Set[coord], start *coord) *coord {
-	for x := start.x - 1; x >= 0; x-- {
-		c := s.grid[start.y][x]
-		if c == '-' {
-			continue
-		}
+func getPrintTime(node *coord, c rune) int {
+	posFactor := 1 + (1000 * node.x) + node.y
+	addVal := 0
 
-		if c == '.' {
-			s.grid[start.y][x] = '-'
-		}
-
-		return newCoord(x, start.y)
+	switch c {
+	case '|':
+		addVal += 2
+	case '-':
+		addVal += 3
+	case 'F':
+		addVal += 5
+	case '7':
+		addVal += 7
+	case 'L':
+		addVal += 11
+	case 'J':
+		addVal += 13
 	}
 
-	// Something may have gone terribly wrong
-	return start
-}
-
-func (s *solver) fillDown(visited set.Set[coord], start *coord) *coord {
-	for y := start.y + 1; y < len(s.grid); y++ {
-		c := s.grid[y][start.x]
-		if c == '|' {
-			continue
-		}
-
-		if c == '.' {
-			s.grid[y][start.x] = '-'
-		}
-
-		return newCoord(start.x, y)
-	}
-
-	// Something may have gone terribly wrong
-	return start
-}
-
-func (s *solver) fillUp(visited set.Set[coord], start *coord) *coord {
-	for y := start.y - 1; y >= 0; y-- {
-		c := s.grid[y][start.x]
-		if c == '|' {
-			continue
-		}
-
-		if c == '.' {
-			s.grid[y][start.x] = '-'
-		}
-
-		return newCoord(start.x, y)
-	}
-
-	// Something may have gone terribly wrong
-	return start
+	return (addVal * posFactor)
 }
 
 func (s *solver) time() int {
@@ -392,6 +384,9 @@ func part2(input string) any {
 		s.grid = append(s.grid, []rune(line))
 		for j, c := range line {
 			if c != '.' {
+				if c == '#' {
+					s.pound++
+				}
 				s.solveQ.add(newCoord(j, i))
 				continue
 			}
