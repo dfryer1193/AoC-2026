@@ -209,6 +209,113 @@ func (s *solver) queueUnsolvedNeighbors(x int, y int) {
 	}
 }
 
+func (s *solver) fill() {
+	visited := set.New[coord]()
+	n := newCoord(0, 0)
+
+	for !visited.Contains(*n) {
+		visited.Add(*n)
+		if rightCandidates.Contains(s.grid[n.y][n.x]) {
+			n = s.fillRight(visited, n)
+			continue
+		}
+
+		if downCandidates.Contains(s.grid[n.y][n.x]) {
+			n = s.fillDown(visited, n)
+			continue
+		}
+
+		if leftCandidates.Contains(s.grid[n.y][n.x]) {
+			n = s.fillLeft(visited, n)
+			continue
+		}
+
+		if upCandidates.Contains(s.grid[n.y][n.x]) {
+			n = s.fillUp(visited, n)
+			continue
+		}
+	}
+}
+
+func (s *solver) fillRight(visited set.Set[coord], start *coord) *coord {
+	for x := start.x + 1; x < len(s.grid[start.y]); x++ {
+		c := s.grid[start.y][x]
+		if c == '-' {
+			continue
+		}
+
+		if c == '.' {
+			piece := '-'
+			if start.y-1 >= 0 && downCandidates.Contains(s.grid[start.y-1][x]) {
+				piece = 'J'
+			}
+			if start.y+1 < len(s.grid) && upCandidates.Contains(s.grid[start.y+1][x]) {
+				piece = '7'
+			}
+			s.grid[start.y][x] = piece
+		}
+
+		return newCoord(x, start.y)
+	}
+
+	// Something may have gone terribly wrong
+	return start
+}
+
+func (s *solver) fillLeft(visited set.Set[coord], start *coord) *coord {
+	for x := start.x - 1; x >= 0; x-- {
+		c := s.grid[start.y][x]
+		if c == '-' {
+			continue
+		}
+
+		if c == '.' {
+			s.grid[start.y][x] = '-'
+		}
+
+		return newCoord(x, start.y)
+	}
+
+	// Something may have gone terribly wrong
+	return start
+}
+
+func (s *solver) fillDown(visited set.Set[coord], start *coord) *coord {
+	for y := start.y + 1; y < len(s.grid); y++ {
+		c := s.grid[y][start.x]
+		if c == '|' {
+			continue
+		}
+
+		if c == '.' {
+			s.grid[y][start.x] = '-'
+		}
+
+		return newCoord(start.x, y)
+	}
+
+	// Something may have gone terribly wrong
+	return start
+}
+
+func (s *solver) fillUp(visited set.Set[coord], start *coord) *coord {
+	for y := start.y - 1; y >= 0; y-- {
+		c := s.grid[y][start.x]
+		if c == '|' {
+			continue
+		}
+
+		if c == '.' {
+			s.grid[y][start.x] = '-'
+		}
+
+		return newCoord(start.x, y)
+	}
+
+	// Something may have gone terribly wrong
+	return start
+}
+
 func (s *solver) time() int {
 	t := 0
 	for i, row := range s.grid {
@@ -275,5 +382,30 @@ func part1(input string) any {
 }
 
 func part2(input string) any {
-	return nil
+	s := newSolver()
+	lines := parse.Lines(input)
+	s.h = len(lines) - 1
+	s.w = len(strings.TrimSpace(lines[0])) - 1
+
+	for i, line := range lines {
+		line = strings.TrimSpace(line)
+		s.grid = append(s.grid, []rune(line))
+		for j, c := range line {
+			if c != '.' {
+				s.solveQ.add(newCoord(j, i))
+				continue
+			}
+
+			if (i == 0 || i == s.h) && (j == 0 || j == s.w) {
+				s.solveQ.add(newCoord(j, i))
+			}
+		}
+	}
+
+	fmt.Println(s)
+	s.solve()
+	fmt.Println(s)
+	s.fill()
+	fmt.Println(s)
+	return s.time()
 }
