@@ -19,19 +19,19 @@ func (n *qNode) totalCost() int {
 	return n.cost + n.dist
 }
 
-type pQueue struct {
-	q    []*qNode
-	less func(a *qNode, b *qNode) bool
+type pQueue[T any] struct {
+	q    []T
+	less func(a T, b T) bool
 }
 
-func (q *pQueue) add(p ...qNode) {
+func (q *pQueue[T]) add(p ...T) {
 	for _, p := range p {
-		q.q = append(q.q, &p)
+		q.q = append(q.q, p)
 		q.siftUp()
 	}
 }
 
-func (q *pQueue) siftUp() {
+func (q *pQueue[T]) siftUp() {
 	if len(q.q) <= 1 {
 		return
 	}
@@ -46,7 +46,7 @@ func (q *pQueue) siftUp() {
 
 }
 
-func (q *pQueue) siftDown() {
+func (q *pQueue[T]) siftDown() {
 	if len(q.q) == 0 {
 		return
 	}
@@ -96,15 +96,16 @@ func (q *pQueue) siftDown() {
 	}
 }
 
-func (q *pQueue) swap(i int, j int) {
+func (q *pQueue[T]) swap(i int, j int) {
 	tmp := q.q[i]
 	q.q[i] = q.q[j]
 	q.q[j] = tmp
 }
 
-func (q *pQueue) pop() *qNode {
+func (q *pQueue[T]) pop() T {
 	if len(q.q) == 0 {
-		return nil
+		var zero T
+		return zero
 	}
 
 	head := q.q[0]
@@ -174,7 +175,7 @@ func (l *lakebed) solve() int {
 }
 
 func (l *lakebed) getPathToTarget(r *robot, t point) (int, bool) {
-	frontier := &pQueue{
+	frontier := &pQueue[*qNode]{
 		less: func(a, b *qNode) bool {
 			if a.totalCost() == b.totalCost() {
 				return a.cost > b.cost
@@ -186,7 +187,7 @@ func (l *lakebed) getPathToTarget(r *robot, t point) (int, bool) {
 	stepsToPoint := make(map[point]int)
 
 	stepsToPoint[r.loc] = 0
-	frontier.add(qNode{p: r.loc, cost: 0, dist: r.loc.distanceTo(t)})
+	frontier.add(&qNode{p: r.loc, cost: 0, dist: r.loc.distanceTo(t)})
 
 	for n := frontier.pop(); n != nil; n = frontier.pop() {
 		if n.p == t {
@@ -210,7 +211,7 @@ func (l *lakebed) getPathToTarget(r *robot, t point) (int, bool) {
 			}
 
 			stepsToPoint[nxt] = n.cost + 1
-			frontier.add(qNode{p: nxt, cost: n.cost + 1, dist: nxt.distanceTo(t)})
+			frontier.add(&qNode{p: nxt, cost: n.cost + 1, dist: nxt.distanceTo(t)})
 		}
 	}
 
