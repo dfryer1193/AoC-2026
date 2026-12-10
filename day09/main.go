@@ -59,6 +59,13 @@ type solver struct {
 	h      int
 	pound  int
 	grid   [][]rune
+	cands  map[coord]set.Set[rune] // the traces each non-obstruction tile could still be
+	trail  []change                // narrowing steps, newest last, for undoing guesses
+
+	onChain [][]bool // tiles on the chain extend is growing
+	stamp   [][]int  // scratch for reachableCount: epoch in which a tile was last reached
+	epoch   int
+	stack   []coord
 }
 
 func (s *solver) solve() {
@@ -210,80 +217,301 @@ func (s *solver) queueUnsolvedNeighbors(x int, y int) {
 	}
 }
 
-func (s *solver) fill() (int, bool) {
-	n := newCoord(0, 0)
+// joinCandidates[d] holds the traces that connect through side d.
+var joinCandidates = [4]set.Set[rune]{upCandidates, rightCandidates, downCandidates, leftCandidates}
 
-	time, solved := branchFill(
-		s.grid,
-		(s.h*s.w)-s.pound,
-		n,
-		s.grid[n.y][n.x],
-		make(map[coord]rune),
-		s.time(),
-	)
-	return time, solved
+// sideOptions reports whether the neighbor of (x, y) through side d could still
+// connect back to it, and whether it could still not connect back.
+func (s *solver) sideOptions(x int, y int, d int) (canJoin bool, canSkip bool) {
+	nx, ny := x+dirDX[d], y+dirDY[d]
+	if nx < 0 || ny < 0 || nx > s.w || ny > s.h || s.grid[ny][nx] == '#' {
+		return false, true
+	}
+
+	opts := s.cands[coord{nx, ny}]
+	back := joinCandidates[(d+2)%4]
+	return opts.Intersection(back).Len() > 0, opts.Difference(back).Len() > 0
 }
 
-func branchFill(
-	grid [][]rune,
-	nodeCount int,
-	start *coord,
-	self rune,
-	coordVals map[coord]rune,
-	time int,
-) (int, bool) {
-	if len(coordVals) == nodeCount {
-		return time, true
+// propagate narrows each tile to the traces its neighbors' remaining options
+// allow, until nothing changes, then writes tiles left with a single option
+// into the grid. Unlike solve, a damaged neighbor counts for something: it can
+// rule out a connection if none of its own options point back. It reports false
+// on a contradiction.
+func (s *solver) propagate() bool {
+	s.cands = make(map[coord]set.Set[rune])
+	q := &queue{}
+	for y, row := range s.grid {
+		for x, c := range row {
+			switch c {
+			case '#':
+				continue
+			case '.':
+				s.cands[coord{x, y}] = candidates.Union(set.New[rune]())
+			default:
+				s.cands[coord{x, y}] = set.New(c)
+			}
+			q.add(newCoord(x, y))
+		}
 	}
 
-	if _, ok := coordVals[*start]; ok {
-		return time, false
+	if !s.settle(q) {
+		return false
 	}
+	s.trail = nil // nothing before this point needs undoing
 
-	emptyNeighbors, mustConnect := findConnectableNeighbors(grid, start, self)
+	for c, opts := range s.cands {
+		if s.grid[c.y][c.x] == '.' && opts.Len() == 1 {
+			s.grid[c.y][c.x] = opts.Items()[0]
+		}
+	}
+	return true
 }
 
-func findConnectableNeighbors(grid [][]rune, n *coord, self rune) ([]*coord, []*coord) {
-	empty := []*coord{}
-	must := []*coord{}
-	checkX := []int{0}
-	checkY := []int{0}
+// Directions are indexed up, right, down, left; the opposite of d is (d+2)%4.
+var (
+	dirDX = [4]int{0, 1, 0, -1}
+	dirDY = [4]int{-1, 0, 1, 0}
 
-	if (n.x > 0 && self == '.') || leftCandidates.Contains(self) {
-		checkX = append(checkX, -1)
+	// shapeEnds maps a trace to the two directions it connects.
+	shapeEnds = map[rune][2]int{
+		'|': {0, 2},
+		'-': {1, 3},
+		'F': {1, 2},
+		'7': {2, 3},
+		'L': {0, 1},
+		'J': {0, 3},
 	}
+)
 
-	if (n.x < len(grid[n.y])-1 && self == '.') || rightCandidates.Contains(self) {
-		checkX = append(checkX, 1)
+// change records a tile's candidates before they were narrowed, so a failed
+// guess can be undone.
+type change struct {
+	at  coord
+	old set.Set[rune]
+}
+
+// settle works through the queue, narrowing tiles and re-queueing their
+// neighbors whenever one shrinks. It reports false on a contradiction.
+func (s *solver) settle(q *queue) bool {
+	for n := q.pop(); n != nil; n = q.pop() {
+		old := s.cands[*n]
+		next := old
+		for d := range 4 {
+			canJoin, canSkip := s.sideOptions(n.x, n.y, d)
+			if !canJoin {
+				next = next.Difference(joinCandidates[d])
+			}
+			if !canSkip {
+				next = next.Intersection(joinCandidates[d])
+			}
+		}
+		if next.Len() == old.Len() {
+			continue
+		}
+		if next.Len() == 0 {
+			return false
+		}
+
+		s.trail = append(s.trail, change{*n, old})
+		s.cands[*n] = next
+		s.queueNeighbors(q, n.x, n.y)
 	}
+	return true
+}
 
-	if (n.y > 0 && self == '.') || upCandidates.Contains(self) {
-		checkY = append(checkY, -1)
+// queueNeighbors queues every non-obstruction neighbor of (x, y).
+func (s *solver) queueNeighbors(q *queue, x int, y int) {
+	for d := range 4 {
+		nx, ny := x+dirDX[d], y+dirDY[d]
+		if nx >= 0 && ny >= 0 && nx <= s.w && ny <= s.h && s.grid[ny][nx] != '#' {
+			q.add(newCoord(nx, ny))
+		}
 	}
+}
 
-	if (n.y < len(grid)-1 && self == '.') || downCandidates.Contains(self) {
-		checkY = append(checkY, -1)
+// undo rolls the candidates back to how they were when the trail had length mark.
+func (s *solver) undo(mark int) {
+	for i := len(s.trail) - 1; i >= mark; i-- {
+		s.cands[s.trail[i].at] = s.trail[i].old
 	}
+	s.trail = s.trail[:mark]
+}
 
-	for _, modx := range checkX {
-		for _, mody := range checkY {
-			if modx == mody || -1*modx == mody {
+// cycleLength returns the length of the loop of settled traces through the
+// settled tile t, or 0 if the chain through t is open at either end. It walks
+// both ways from t in lockstep, so an open chain costs only as much as the
+// distance to its nearer end.
+func (s *solver) cycleLength(t coord) int {
+	out := shapeEnds[s.cands[t].Items()[0]]
+	pos := [2]coord{t, t}
+	for steps := 1; ; steps++ {
+		for i := range pos {
+			next := coord{pos[i].x + dirDX[out[i]], pos[i].y + dirDY[out[i]]}
+			if next == t {
+				return steps
+			}
+
+			opts, ok := s.cands[next]
+			if !ok || opts.Len() != 1 {
+				return 0
+			}
+
+			ends := shapeEnds[opts.Items()[0]]
+			back := (out[i] + 2) % 4
+			switch back {
+			case ends[0]:
+				out[i] = ends[1]
+			case ends[1]:
+				out[i] = ends[0]
+			default:
+				return 0
+			}
+			pos[i] = next
+		}
+	}
+}
+
+// closesEarly reports whether any tile settled since the trail had length mark
+// now sits on a closed loop that leaves out some of the total tiles.
+func (s *solver) closesEarly(mark int, total int) bool {
+	for _, ch := range s.trail[mark:] {
+		if s.cands[ch.at].Len() != 1 {
+			continue
+		}
+		if n := s.cycleLength(ch.at); n != 0 && n != total {
+			return true
+		}
+	}
+	return false
+}
+
+// extend follows the chain of settled traces that begins at start, is
+// currently at cur, and continues out of cur through side out. count is the
+// number of tiles on the chain so far, including start and cur. At the first
+// tile that is still ambiguous it guesses each candidate in turn, propagates,
+// and carries on, so a wrong guess fails against the chain right away instead
+// of somewhere unrelated. It reports whether the chain closes back on start
+// having covered all total tiles.
+
+func (s *solver) extend(start coord, cur coord, out int, count int, total int) (found bool) {
+	var walked []coord
+	defer func() {
+		if !found {
+			for _, c := range walked {
+				s.onChain[c.y][c.x] = false
+			}
+		}
+	}()
+
+	for {
+		next := coord{cur.x + dirDX[out], cur.y + dirDY[out]}
+		if next == start {
+			return count == total
+		}
+
+		opts, ok := s.cands[next]
+		if !ok {
+			return false
+		}
+
+		if opts.Len() > 1 {
+			if s.reachableCount(next) != total-count {
+				return false
+			}
+			for _, shape := range opts.Items() {
+				mark := len(s.trail)
+				s.trail = append(s.trail, change{next, opts})
+				s.cands[next] = set.New(shape)
+
+				q := &queue{}
+				s.queueNeighbors(q, next.x, next.y)
+				if s.settle(q) && !s.closesEarly(mark, total) && s.extend(start, cur, out, count, total) {
+					return true
+				}
+				s.undo(mark)
+			}
+			return false
+		}
+
+		// next is settled; leave it through whichever end we didn't arrive by.
+		ends := shapeEnds[opts.Items()[0]]
+		back := (out + 2) % 4
+		switch back {
+		case ends[0]:
+			out = ends[1]
+		case ends[1]:
+			out = ends[0]
+		default:
+			return false
+		}
+		cur = next
+		count++
+		s.onChain[cur.y][cur.x] = true
+		walked = append(walked, cur)
+	}
+}
+
+// reachableCount returns how many tiles can be reached from `from` without
+// crossing an obstruction or the chain. The tiles still to be placed form one
+// connected run, so this must equal the number of tiles left.
+func (s *solver) reachableCount(from coord) int {
+	s.epoch++
+	s.stack = append(s.stack[:0], from)
+	s.stamp[from.y][from.x] = s.epoch
+	n := 0
+	for len(s.stack) > 0 {
+		c := s.stack[len(s.stack)-1]
+		s.stack = s.stack[:len(s.stack)-1]
+		n++
+		for d := range 4 {
+			nx, ny := c.x+dirDX[d], c.y+dirDY[d]
+			if nx < 0 || ny < 0 || nx > s.w || ny > s.h {
 				continue
 			}
-			c := grid[n.y+mody][n.x+modx]
-
-			if c == '.' {
-				empty = append(empty, newCoord(n.x+modx, n.y+mody))
+			if s.grid[ny][nx] == '#' || s.onChain[ny][nx] || s.stamp[ny][nx] == s.epoch {
 				continue
 			}
+			s.stamp[ny][nx] = s.epoch
+			s.stack = append(s.stack, coord{nx, ny})
+		}
+	}
+	return n
+}
 
-			if (modx < 0 && rightCandidates.Contains(c)) ||
-				(modx > 0 && leftCandidates.Contains(c)) ||
-				(mody < 0 && downCandidates) {
-				must = append(must, newCoord(n.x+modx, n.y+mody))
+// fill settles every remaining damaged trace so that all traces form a single
+// loop and writes the result into the grid. It reports whether it could.
+func (s *solver) fill() bool {
+	start := coord{-1, -1}
+	for y, row := range s.grid {
+		for x, c := range row {
+			if _, ok := shapeEnds[c]; ok && start.x < 0 {
+				start = coord{x, y}
 			}
 		}
 	}
+	if start.x < 0 {
+		return false
+	}
+
+	s.onChain = make([][]bool, len(s.grid))
+	s.stamp = make([][]int, len(s.grid))
+	for i := range s.grid {
+		s.onChain[i] = make([]bool, len(s.grid[i]))
+		s.stamp[i] = make([]int, len(s.grid[i]))
+	}
+	s.onChain[start.y][start.x] = true
+
+	total := (s.w+1)*(s.h+1) - s.pound
+	out := shapeEnds[s.grid[start.y][start.x]][0]
+	if !s.extend(start, start, out, 1, total) {
+		return false
+	}
+
+	for c, opts := range s.cands {
+		s.grid[c.y][c.x] = opts.Items()[0]
+	}
+	return true
 }
 
 func getPrintTime(node *coord, c rune) int {
@@ -397,10 +625,8 @@ func part2(input string) any {
 		}
 	}
 
-	fmt.Println(s)
-	s.solve()
-	fmt.Println(s)
-	s.fill()
-	fmt.Println(s)
+	if !s.propagate() || !s.fill() {
+		return "no single loop found"
+	}
 	return s.time()
 }
