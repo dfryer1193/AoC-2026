@@ -2,10 +2,27 @@
 package main
 
 import (
-	"github.com/dfryer1193/AoC-2026/internal/grid"
 	"github.com/dfryer1193/AoC-2026/internal/parse"
 	"github.com/dfryer1193/AoC-2026/internal/runner"
 )
+
+type queue struct {
+	q []point
+}
+
+func (q *queue) add(p ...point) {
+	q.q = append(q.q, p...)
+}
+
+func (q *queue) pop() *point {
+	if len(q.q) == 0 {
+		return nil
+	}
+
+	head := q.q[0]
+	q.q = q.q[1:]
+	return &head
+}
 
 type point struct {
 	x int
@@ -45,6 +62,20 @@ func (l *lakebed) getNeighbors(p point) []point {
 
 	return neighbors
 }
+
+func (l *lakebed) getPathToTarget(r *robot, t point) int {
+	frontier := &queue{}
+	visited := make(map[point]*point)
+
+	visited[r.loc] = nil
+	frontier.add(r.loc)
+
+	for n := frontier.pop(); n != nil; n = frontier.pop() {
+		neighbors := l.getNeighbors(*n)
+	}
+}
+
+func (l *lakebed) search(start point, frontier []point, parents map[point]point)
 
 func main() {
 	runner.Main(part1, part2)
