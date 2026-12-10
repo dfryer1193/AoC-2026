@@ -1,0 +1,18 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/dfryer1193/AoC-2026/internal/aoctest"
+)
+
+const example = `
+`
+
+func TestPart1(t *testing.T) {
+	aoctest.Check(t, part1, example, nil)
+}
+
+func TestPart2(t *testing.T) {
+	aoctest.Check(t, part2, example, nil)
+}
