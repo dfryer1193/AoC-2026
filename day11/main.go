@@ -2,6 +2,8 @@
 package main
 
 import (
+	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -105,6 +107,129 @@ func parseLine(input string) *equation {
 	return out
 }
 
+type run struct {
+	lo    int64
+	hi    int64
+	count int64
+}
+
+func (r *run) apply(eq *equation) {
+	r.lo = eq.eval(r.lo)
+	r.hi = eq.eval(r.hi)
+
+	if r.lo > r.hi {
+		tmp := r.lo
+		r.lo = r.hi
+		r.hi = tmp
+	}
+}
+
+func (r *run) split(eq *equation) (*run, *run) {
+	if eq.cond == none {
+		return r, nil
+	}
+
+	if eq.cond == lessThan {
+		if r.lo >= eq.cValue {
+			return nil, r
+		}
+		if r.hi < eq.cValue {
+			return r, nil
+		}
+		return &run{
+			lo:    r.lo,
+			hi:    eq.cValue - 1,
+			count: r.count,
+		}, &run{
+			lo:    eq.cValue,
+			hi:    r.hi,
+			count: r.count,
+		}
+	} else {
+		if r.lo > eq.cValue {
+			return r, nil
+		}
+		if r.hi <= eq.cValue {
+			return nil, r
+		}
+		return &run{
+			lo:    eq.cValue + 1,
+			hi:    r.hi,
+			count: r.count,
+		}, &run{
+			lo:    r.lo,
+			hi:    eq.cValue,
+			count: r.count,
+		}
+	}
+}
+
+const SENTINEL int64 = math.MaxInt64 / int64(4)
+
 func part2(input string) any {
-	return nil
+	var eqs []*equation
+	for _, line := range parse.Lines(input) {
+		line = strings.TrimSpace(line)
+		eq := parseLine(line)
+		eqs = append(eqs, eq)
+	}
+
+	return getCount(eqs, int64(2026))
+}
+
+func getCount(eqs []*equation, target int64) int64 {
+	runs := []*run{&run{hi: SENTINEL, lo: -SENTINEL, count: 1}}
+	for _, eq := range eqs {
+		newRuns := make([]*run, 0)
+
+		for _, r := range runs {
+			t, f := r.split(eq)
+			if t != nil {
+				t.apply(eq)
+				newRuns = append(newRuns, t)
+			}
+			if f != nil {
+				newRuns = append(newRuns, f)
+			}
+		}
+
+		pos2chg := make(map[int64]int)
+		for _, r := range newRuns {
+			pos2chg[r.lo] += int(r.count)
+			pos2chg[r.hi+1] -= int(r.count)
+		}
+		keys := make([]int64, 0, len(pos2chg))
+		for k, _ := range pos2chg {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+
+		total := 0
+		mergedRuns := make([]*run, 0, len(newRuns))
+		for i, k := range keys {
+			total += pos2chg[k]
+			if i+1 > len(keys)-1 || total == 0 {
+				continue
+			}
+
+			mergedRuns = append(mergedRuns, &run{
+				lo:    k,
+				hi:    keys[i+1] - 1,
+				count: int64(total),
+			})
+		}
+		runs = mergedRuns
+	}
+
+	value := int64(0)
+	for _, r := range runs {
+		if r.lo < 2026 || r.hi > 2026 {
+			continue
+		}
+
+		value = r.count
+		break
+	}
+
+	return value
 }
