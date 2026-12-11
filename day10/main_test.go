@@ -39,5 +39,5 @@ func TestPart1(t *testing.T) {
 }
 
 func TestPart2(t *testing.T) {
-	aoctest.Check(t, part2, example, nil)
+	aoctest.Check(t, part2, example, 11424)
 }
